@@ -1,0 +1,67 @@
+name: Facebook Page post to issue
+
+on:
+  repository_dispatch:
+    types: [facebook-page-post]
+
+permissions:
+  issues: write
+
+jobs:
+  create-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create an issue for the Facebook post
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const post = context.payload.client_payload ?? {};
+            const postId = post.post_id;
+            if (typeof postId !== 'string' || !postId.trim()) {
+              throw new Error('client_payload.post_id must be a non-empty string');
+            }
+
+            const message = typeof post.message === 'string' ? post.message : '';
+            const pageName = typeof post.page_name === 'string' && post.page_name.trim()
+              ? post.page_name.trim()
+              : 'Facebook Page';
+            const postUrl = typeof post.permalink_url === 'string' ? post.permalink_url : '';
+            const createdTime = typeof post.created_time === 'string' ? post.created_time : '';
+            let safePostUrl = '';
+            if (postUrl) {
+              const parsedUrl = new URL(postUrl);
+              if (parsedUrl.protocol !== 'https:') {
+                throw new Error('client_payload.permalink_url must use HTTPS');
+              }
+              safePostUrl = parsedUrl.toString();
+            }
+
+            const marker = `Facebook post ID: ${postId}`;
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo,
+              state: 'all',
+              per_page: 100,
+            });
+            const existing = issues.find(issue =>
+              !issue.pull_request && issue.body?.includes(marker)
+            );
+            if (existing) {
+              core.info(`Issue #${existing.number} already tracks ${marker}`);
+              return;
+            }
+
+            const title = `[Facebook] ${pageName}: ${postId}`.slice(0, 256);
+            const body = [
+              marker,
+              safePostUrl ? `Facebook post: ${safePostUrl}` : '',
+              createdTime ? `Posted at: ${createdTime}` : '',
+              '',
+              'Post text:',
+              message || '(No text)',
+            ].filter((line, index, lines) => line !== '' || lines[index - 1] !== '').join('\n');
+
+            await github.rest.issues.create({
+              ...context.repo,
+              title,
+              body,
+            });

@@ -25,6 +25,7 @@ Create a Make scenario with a Facebook Pages trigger for new posts, followed by 
 }
 ```
 
+
 Map the values from the Facebook trigger output. `post_id` is required; the other fields are optional. Keep the GitHub token in Make's secure connection/credential storage, not in the request body or a repository file. The token needs access to dispatch events for this repository (`Contents: write` for a fine-grained token, or `repo` scope for a classic token). The workflow itself only has `issues: write` permission.
 
 ## Send GitHub activity to Google Analytics

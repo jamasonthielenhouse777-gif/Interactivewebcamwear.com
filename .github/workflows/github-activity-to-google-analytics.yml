@@ -1,0 +1,70 @@
+name: GitHub activity to Google Analytics
+
+on:
+  push:
+  issues:
+    types: [opened, closed, reopened]
+  pull_request:
+    types: [opened, closed, reopened, synchronize, ready_for_review, converted_to_draft]
+
+permissions: {}
+
+jobs:
+  send-event:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send activity event to Google Analytics
+        uses: actions/github-script@v7
+        env:
+          GA4_MEASUREMENT_ID: ${{ secrets.GA4_MEASUREMENT_ID }}
+          GA4_API_SECRET: ${{ secrets.GA4_API_SECRET }}
+        with:
+          script: |
+            const measurementId = process.env.GA4_MEASUREMENT_ID;
+            const apiSecret = process.env.GA4_API_SECRET;
+            if (!measurementId || !apiSecret) {
+              core.warning('Add the GA4_MEASUREMENT_ID and GA4_API_SECRET repository secrets to enable analytics.');
+              return;
+            }
+
+            const repository = context.payload.repository;
+            const params = {
+              engagement_time_msec: 1,
+              repository: `${repository.full_name}`,
+            };
+            let eventName;
+
+            if (context.eventName === 'push') {
+              eventName = 'github_push';
+              params.ref = context.payload.ref;
+              params.commits_count = Array.isArray(context.payload.commits)
+                ? context.payload.commits.length
+                : 0;
+            } else if (context.eventName === 'issues') {
+              eventName = 'github_issue';
+              params.event_action = context.payload.action;
+              params.issue_number = context.payload.issue.number;
+            } else {
+              eventName = 'github_pull_request';
+              params.event_action = context.payload.action;
+              params.pull_request_number = context.payload.pull_request.number;
+              if (context.payload.action === 'closed') {
+                params.merged = context.payload.pull_request.merged ? 1 : 0;
+              }
+            }
+
+            const endpoint = new URL('https://www.google-analytics.com/mp/collect');
+            endpoint.searchParams.set('measurement_id', measurementId);
+            endpoint.searchParams.set('api_secret', apiSecret);
+            const response = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                client_id: String(repository.id),
+                events: [{ name: eventName, params }],
+              }),
+            });
+
+            if (!response.ok) {
+              throw new Error(`Google Analytics Measurement Protocol returned HTTP ${response.status}`);
+            }
